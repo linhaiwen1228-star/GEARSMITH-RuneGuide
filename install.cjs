@@ -168,7 +168,14 @@ if (require.main === module) {
     const folder = locate(dir);
     const prior =
       "33809accd542618a87477037201b413f8a2093bccfe422f56435abd021179ff4";
-    if (fileHash(path.join(folder, "GEARSMITH.pck")) === prior) {
+    const installed = fileHash(path.join(folder, "GEARSMITH.pck"));
+    if (
+      installed ===
+      "e4715aca98d2a2317e08c172ff3dbeb0ce641a04e47f66eb4055fbbea79f728b"
+    ) {
+      previous.version = "1.2.1";
+      previous.result = installed;
+    } else if (installed === prior) {
       previous.version = "1.2.0";
       previous.result = prior;
     }

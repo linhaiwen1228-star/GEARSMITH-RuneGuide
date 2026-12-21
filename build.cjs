@@ -163,6 +163,10 @@ patch("core/boot_window", {
   175: regular,
   182: small,
 });
+// The native console listener also receives the guide shortcut.
+patch("ui/dev/dev_console", {
+  169: (a, c) => [...a.slice(0, -1), 11, ...c("ok"), a.at(-1)],
+});
 patch("ui/game_ui", {
   700: regular,
   801: regular,

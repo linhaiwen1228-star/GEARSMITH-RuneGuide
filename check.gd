@@ -65,8 +65,24 @@ func _ready():
 	await get_tree().process_frame
 	await get_tree().process_frame
 	print("AUTO TAB ",u.rootbox.visible," ",u.last_key)
-	expect(u.rootbox.visible and u.last_key=="poison","real pickup")
-	expect(u.rootbox.visible and u.quick,"popup")
+	expect(not u.rootbox.visible and u.last_key=="poison","real pickup")
+	expect(u.notice.visible and not get_tree().paused,"toast without pause")
+	u.favorites=[u.catalog.combos[0].n]
+	u.pickup("fire")
+	u.pickup("toxic_flame")
+	expect(not u.rootbox.visible and not get_tree().paused and u.notice.text.contains("焚毒"),"repeat pickup")
+	var edge=get_viewport().get_visible_rect().size-u.notice.position-u.notice.size*u.notice.scale
+	expect(edge.x>0 and edge.y>0 and edge.x<50 and edge.y<50,"bottom right")
+	u._process(4.2)
+	expect(not u.notice.visible,"auto hide")
+	u.pickup_notice=false
+	u.pickup("fire")
+	expect(not u.notice.visible and not u.rootbox.visible,"mute")
+	u.pickup_notice=true
+	u.favorites=[]
+	u.open_panel(0)
+	expect(u.rootbox.visible and get_tree().paused,"manual access")
+	u.close_panel()
 	u.track(u.catalog.combos[0])
 	var opts=u.choose(["frost","fire","thunder"],state,["poison","fire","frost","thunder","toxic_flame"],[])
 	print("options ",opts)

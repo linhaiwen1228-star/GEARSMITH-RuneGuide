@@ -19,7 +19,7 @@ var crests = {}
 var active = {}
 var last_key = ""
 var recent = []
-var auto_prompt = true
+var pickup_notice = true
 var pool_on = false
 var allowed = []
 var denied = []
@@ -55,7 +55,6 @@ var search
 var msg_time = 0.0
 var tick = 0.0
 var last_button
-var quick = false
 var run_started = false
 var pool_msg = ""
 var gear_labels = ["随机","白色","蓝色","紫色","金色","暗金"]
@@ -99,7 +98,7 @@ func _ready():
 	if f.load(cfg) == OK:
 		favorites=f.get_value("options","favorites",[])
 		boost = f.get_value("options","boost",false)
-		auto_prompt = f.get_value("options","auto_prompt",true)
+		pickup_notice = f.get_value("options","pickup_notice",true)
 		for k in flags: flags[k] = f.get_value("materials",k,true)
 	rootbox = ColorRect.new()
 	rootbox.color = Color(0.012,0.027,0.048,0.76)
@@ -156,10 +155,14 @@ func resize():
 	if sc <= 0: return
 	rootbox.scale = Vector2.ONE*sc
 	rootbox.size = sz/sc
-	card.size = Vector2(820,490) if quick else Vector2(1030,606)
+	card.size = Vector2(1030,606)
 	card.position = (rootbox.size-card.size)*0.5
 	notice.scale = Vector2.ONE*sc
-	notice.position = Vector2(16,sz.y-94*sc)
+	place_notice()
+
+func place_notice():
+	var sz=get_viewport().get_visible_rect().size
+	notice.position=sz-(notice.size+Vector2(18,20))*notice.scale
 
 func style(bg,r=6,m=7):
 	var s = StyleBoxFlat.new()
@@ -212,7 +215,7 @@ func save_flags():
 	var f=ConfigFile.new()
 	f.set_value("options","favorites",favorites)
 	f.set_value("options","boost",boost)
-	f.set_value("options","auto_prompt",auto_prompt)
+	f.set_value("options","pickup_notice",pickup_notice)
 	for k in flags: f.set_value("materials",k,flags[k])
 	f.save(cfg)
 
@@ -267,17 +270,28 @@ func pickup(k):
 	recent.push_front(k)
 	if recent.size()>24: recent.pop_back()
 	var n=counts()
-	var hits=[]
-	for c in catalog.combos:
-		if c.n in favorites and matches(c,k):hits.append(c.n)
-	if hits.size():notify("★ "+rn(k)+"   收藏配方   "+"、".join(hits),6)
-	if not active.is_empty():
-		if missing(active,n)==0: finish()
+	if not active.is_empty() and missing(active,n)==0 and not completed:
+		finish()
 		return
-	if hits.is_empty():notify("获得 "+rn(k)+"    "+tags(k)+"    ·    ` / ~ 查看搭配",4)
-	if auto_prompt and not rootbox.visible and not (is_instance_valid(drawer) and drawer.visible):
-		focus_key=k
-		open_panel(0,true)
+	if not pickup_notice:return
+	var best={}
+	var best_score=10000
+	for c in atlas[k].recipes:
+		var score=missing(c,n)
+		if c.n in favorites:score-=20
+		if c==active:score-=50
+		if score<best_score:
+			best=c
+			best_score=score
+	var line="获得  "+rn(k)+"    "+tags(k)
+	if not best.is_empty():
+		var gaps=[]
+		for t in best.req:
+			var gap=int(best.req[t])-int(n.get(t,0))
+			if gap>0:gaps.append(names.get(t,t)+"×"+str(gap))
+		var badge="追踪 · " if best==active else ("★ " if best.n in favorites else "")
+		line+="\n"+badge+best.n+"    "+("还缺 "+"、".join(gaps) if gaps.size() else "已激活")
+	notify(line,4)
 
 func finish():
 	if keep:
@@ -367,8 +381,9 @@ func notify(s,secs):
 	if not is_instance_valid(notice):return
 	notice.text=s
 	notice.reset_size()
+	place_notice()
 	msg_time=secs
-	notice.show()
+	notice.visible=not rootbox.visible and not (is_instance_valid(drawer) and drawer.visible)
 
 func _process(delta):
 	tick+=delta
@@ -382,11 +397,9 @@ func _process(delta):
 		return
 	if rootbox.visible or (is_instance_valid(drawer) and drawer.visible): notice.hide()
 	elif msg_time>0: notice.show()
-	elif not active.is_empty():
-		var n=counts()
-		if missing(active,n)==0 and not completed:finish()
-		else: notify("追踪  "+active.n+"     "+progress(active,n)+"    ·    ` / ~",0.3)
-	else: notice.hide()
+	else:
+		notice.hide()
+		if not active.is_empty() and not completed and missing(active,counts())==0:finish()
 
 func handle_key(event):
 	if event==last_button:return true
@@ -399,7 +412,7 @@ func handle_key(event):
 		return true
 	return false
 
-func open_panel(idx,compact=false):
+func open_panel(idx):
 	if not rootbox.visible:
 		prev_pause=get_tree().paused
 		old_mouse=Input.mouse_mode
@@ -407,7 +420,6 @@ func open_panel(idx,compact=false):
 		get_tree().paused=true
 		rootbox.show()
 		notice.hide()
-	quick=compact
 	resize()
 	switch(idx)
 
@@ -426,14 +438,9 @@ func switch(idx):
 	list_page=0
 	clear_box(tabs)
 	clear_box(body)
-	if quick:
-		label(tabs,"新符文   "+rn(focus_key)+"     纹章 · "+tags(focus_key),19,gold).size_flags_horizontal=3
-		button(tabs,"查看全部",func():open_panel(0))
-		button(tabs,"跳过本次",close_panel)
-	else:
-		var tt={0:"合成路线",1:"本局符文池",4:"材料倍率",5:"符文图鉴"}
-		for i in [0,1,4,5]:
-			button(tabs,tt[i],switch.bind(i),current==i).size_flags_horizontal=3
+	var tt={0:"合成路线",1:"本局符文池",4:"材料倍率",5:"符文图鉴"}
+	for i in [0,1,4,5]:
+		button(tabs,tt[i],switch.bind(i),current==i).size_flags_horizontal=3
 	body.get_parent().scroll_vertical=0
 	match idx:
 		0: routes()
@@ -468,44 +475,42 @@ func reserves():
 	return out
 
 func routes():
-	if not quick:
-		var top=row(body)
-		button(top,"拾取弹窗  "+("开" if auto_prompt else "关"),func():
-			auto_prompt=not auto_prompt
-			save_flags()
-			switch(0),auto_prompt)
-		button(top,"全部组合",func():
-			focus_key=""
-			switch(0),focus_key=="")
-		if not recent.is_empty():
-			var opts=["最近获得"]
-			for k in recent:opts.append(rn(k)+"  "+tags(k))
-			select(top,opts,recent.find(focus_key)+1,func(i):
-				focus_key=recent[i-1] if i else ""
-				switch(0))
-		if not active.is_empty():
-			button(top,"取消追踪 · "+active.n,func():
-				active={}
-				switch(0),true)
-		if focus_key!="": label(body,"当前符文   "+rn(focus_key)+"     "+tags(focus_key),18,gold)
+	var top=row(body)
+	button(top,"右下角提示  "+("开" if pickup_notice else "关"),func():
+		pickup_notice=not pickup_notice
+		save_flags()
+		switch(0),pickup_notice)
+	button(top,"全部组合",func():
+		focus_key=""
+		switch(0),focus_key=="")
+	if not recent.is_empty():
+		var opts=["最近获得"]
+		for k in recent:opts.append(rn(k)+"  "+tags(k))
+		select(top,opts,recent.find(focus_key)+1,func(i):
+			focus_key=recent[i-1] if i else ""
+			switch(0))
+	if not active.is_empty():
+		button(top,"取消追踪 · "+active.n,func():
+			active={}
+			switch(0),true)
+	if focus_key!="": label(body,"当前符文   "+rn(focus_key)+"     "+tags(focus_key),18,gold)
 	var n=counts()
 	var stored=reserves()
-	if not quick:
-		var bar=row(body)
-		button(bar,"达成后 "+("继续锁定" if keep else "自动解除"),func():
-			keep=not keep
-			if not keep and completed:finish()
-			switch(0),keep)
-		button(bar,"纹章 2 / 4 / 6 点",func():
-			switch(5)
-			atlas_home(2))
-		if stored.size():
-			select(bar,["背包 / 库存 %d 枚"%stored.size()]+stored.map(func(k):return rn(k)),0,func(i):
-				if i>0:view_key(stored[i-1]))
-		var worn=[]
-		for t in n:
-			if names.has(t):worn.append(names[t]+" ×"+str(n[t]))
-		label(body,"已生效   "+("  ·  ".join(worn) if worn.size() else "暂无纹章")+"    /    背包未装备不计入",15,dim,true)
+	var bar=row(body)
+	button(bar,"达成后 "+("继续锁定" if keep else "自动解除"),func():
+		keep=not keep
+		if not keep and completed:finish()
+		switch(0),keep)
+	button(bar,"纹章 2 / 4 / 6 点",func():
+		switch(5)
+		atlas_home(2))
+	if stored.size():
+		select(bar,["背包 / 库存 %d 枚"%stored.size()]+stored.map(func(k):return rn(k)),0,func(i):
+			if i>0:view_key(stored[i-1]))
+	var worn=[]
+	for t in n:
+		if names.has(t):worn.append(names[t]+" ×"+str(n[t]))
+	label(body,"已生效   "+("  ·  ".join(worn) if worn.size() else "暂无纹章")+"    /    背包未装备不计入",15,dim,true)
 	var rows=catalog.combos.filter(func(c):return matches(c,focus_key))
 	rows.sort_custom(func(a,b):
 		if (a.n in favorites)!=(b.n in favorites):return a.n in favorites
