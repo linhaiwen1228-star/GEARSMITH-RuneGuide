@@ -1,0 +1,14 @@
+dist/
+tests/
+tools/
+*.pck
+*.bak
+*.zip
+*.exe
+*.dpapi
+*.key
+*.log
+*.stage
+guide*.json
+node_modules/
+
