@@ -195,10 +195,12 @@ patch("data/rune_slots", {
   278: wrap("key", "pick", "state", ["ctx", 81, "whole"]),
 });
 patch("spire/spire_vault", {
-  431: wrap("base", "weapon", "slot"),
   1681: (a, c) => [...a.slice(0, 4), ...c("restore_wing", a.slice(4), "raw")],
 });
-patch("spire/spire_forge_ui", { 383: wrap("panel", "station") });
+patch("spire/spire_forge_ui", {
+  383: wrap("panel", "station"),
+  2815: (a, c) => [a[0], ...c("editing", 65), 11, ...a.slice(1)],
+});
 const prefer = (a, c) => [
   ...a.slice(0, 8),
   ...c(
@@ -210,6 +212,7 @@ const prefer = (a, c) => [
   ...a.slice(-3),
 ];
 patch("spire/spire_gear", {
+  136: (a, c) => [a[0], ...c("crafted", a.slice(1), "slot")],
   213: prefer,
   644: prefer,
   133: wrap("grade", "grade", "base", "steps"),

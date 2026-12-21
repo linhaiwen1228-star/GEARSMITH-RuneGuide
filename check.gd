@@ -97,12 +97,14 @@ func _ready():
 		expect(entry.key=="fire" and entry.grade==i,"rune "+str(i))
 	var vault=load("res://scripts/spire/spire_vault.gd").new()
 	vault.shards=999
-	u.weapon_on=true
-	u.weapon_key=u.gear_keys[-1]
+	var scythes=u.options_by_slot.weapon.filter(func(id):return u.pieces[id].title=="死神巨镰")
+	print("scythes ",scythes)
+	expect(scythes.size()>0,"死神巨镰 available")
+	u.chosen.weapon=scythes[0] if scythes.size() else u.options_by_slot.weapon[-1]
 	u.grades.weapon=4
 	var we=vault.craft_gear(rng,"","weapon")
 	print("weapon ",we)
-	expect(not we.is_empty() and we.entry.grade==4 and we.entry.base==u.weapon_key,"weapon")
+	expect(not we.is_empty() and we.entry.grade==4 and we.entry.base==u.pieces[u.chosen.weapon].base and u.gear.name_of(we.entry)=="死神巨镰","weapon")
 	for slot in ["head","body","boots"]:
 		u.grades[slot]=1
 		var e=u.gear.craft(rng,99,"",slot)
@@ -111,6 +113,21 @@ func _ready():
 	u.grades.wings=2
 	var wing=w.craft(rng,22,"bloodmoon","wings")
 	expect(not wing.is_empty() and wing.entry.grade==2,"wings")
+	for slot in u.grades:
+		var count=0
+		var bad=[]
+		for key in u.options_by_slot[slot]:
+			u.chosen[slot]=key
+			var spec=u.pieces[key]
+			var made=w.craft(rng,22,"bloodmoon",slot) if slot=="wings" else u.gear.craft(rng,99,"",slot)
+			var item=made.entry
+			var clean=vault._clean_gear(item)
+			if clean is Dictionary and clean.base==spec.base and clean.get("look","")==spec.look and clean.grade==u.grades[slot] and u.gear.name_of(clean)==spec.title and u.gear.run_name(u.gear.to_run_item(clean,{},75))==spec.title:
+				count+=1
+			else:bad.append([key,spec.title,u.gear.name_of(item)])
+		print("CHOICE ",slot," ",count," failures ",bad.slice(0,3))
+		expect(count>0 and bad.is_empty(),"all "+slot+" reload")
+	u.chosen.clear()
 	var vr=vault.craft_rune(rng)
 	print("VAULT RUNE ",vr)
 	expect(B.restore_wing({"grade":3},{"grade":2}).grade==2,"wings reload")
@@ -153,6 +170,12 @@ func _ready():
 		else:panel.tab=mode
 		u.refresh_station()
 		u.toggle_drawer()
+		if mode=="forge":
+			for part in ["head","body","boots","weapon"]:
+				u.edit_piece(part)
+				u.dock_choose(scythes[0] if part=="weapon" and scythes.size() else u.options_by_slot[part][0])
+				expect(panel.slot()==part,"select "+part)
+			panel.update_tip()
 		await get_tree().process_frame
 		await get_tree().process_frame
 		print("DOCK ",mode," ",u.drawer.size," ",panel.size," ",u.dock_button.text)

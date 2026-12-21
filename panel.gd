@@ -23,8 +23,10 @@ var auto_prompt = true
 var pool_on = false
 var allowed = []
 var denied = []
-var weapon_on = false
-var weapon_key = ""
+var chosen={}
+var options_by_slot={}
+var pieces={}
+var edit_slot="weapon"
 var rune_on = false
 var rune_key = ""
 var rune_grade = -1
@@ -85,7 +87,7 @@ func _ready():
 	gear_keys = gear.bases("weapon")
 	rune_keys = sr.keys()
 	init_atlas()
-	if not gear_keys.is_empty(): weapon_key = gear_keys[0]
+	load_pieces()
 	if not rune_keys.is_empty(): rune_key = rune_keys[0]
 	for j in range(gear.GRADE_KEYS.size()):
 		var s = tr(gear.GRADE_KEYS[j])
@@ -579,6 +581,50 @@ var dock_page=0
 var input_was=false
 var slot_names={"weapon":"武器","head":"头盔","body":"胸甲","boots":"鞋子","wings":"翅膀"}
 
+func load_pieces():
+	var styles=load("res://scripts/spire/spire_bases.gd")
+	for slot in grades:
+		var keys=[]
+		var bases=gear.bases(slot) if slot!="wings" else items.WINGS.filter(func(k):return gear.wings_ok(k))
+		for k in bases:
+			var id="base/"+k
+			pieces[id]={"slot":slot,"base":k,"look":"","title":tr(items.name_key(k))}
+			keys.append(id)
+		if slot!="wings":
+			for look in styles.looks(slot):
+				var key=styles.host(look)
+				var id="look/"+look
+				var title=tr(styles.name_key(look))
+				if title.begins_with("SPIRE_BASE_"):continue
+				pieces[id]={"slot":slot,"base":key,"look":look,"title":title}
+				keys.append(id)
+		options_by_slot[slot]=keys
+
+func apply_choice(entry,slot):
+	if not chosen.has(slot):return
+	var spec=pieces[chosen[slot]]
+	if spec.slot!=slot or gear.slot_of(entry)!=slot:return
+	entry.base=spec.base
+	if spec.look=="":entry.erase("look")
+	else:entry.look=spec.look
+	if slot!="wings":entry.custom=gear.clean_text(spec.title,gear.NAME_MAX)
+
+func working_slot():
+	return station_panel.set_part if station_panel.set_pick!="" else station_panel.slot()
+
+func edit_piece(slot):
+	edit_slot=slot
+	dock_query=""
+	dock_page=0
+	render_dock()
+
+func choose_part():
+	var s=station_panel
+	if s.set_pick!="":
+		if edit_slot!="weapon" and edit_slot!=s.set_part:s.choose_set_part(edit_slot)
+	elif edit_slot in items.SLOTS and edit_slot!=s.slot():
+		s.set_slot(items.SLOTS.find(edit_slot))
+
 func attach_station(panel):
 	station_panel=panel
 	dock_button=button(panel,"",toggle_drawer,true)
@@ -609,7 +655,9 @@ func refresh_station():
 	if mode=="carve":
 		summary=(rn(rune_key) if rune_on else "随机符文")+" · "+rlabels[rune_grade+1]
 	elif mode=="forge":
-		summary=(tr(items.name_key(weapon_key)) if weapon_on else "随机武器")+" · "+str(grades.values().filter(func(x):return x>=0).size())+" 部位指定"
+		var slot=working_slot()
+		var name=pieces[chosen[slot]].title if chosen.has(slot) else "随机"+slot_names.get(slot,slot)
+		summary=name+" · "+gear_labels[grades.get(slot,-1)+1]
 	else:summary="已选 %d 项"%effect_list.size() if effects_on else "随机词条"
 	dock_button.text=("收起设置" if drawer.visible else {"forge":"自定义锻造","enhance":"强化词条","reroll":"洗练词条","carve":"自定义刻字"}.get(mode,"装备词条"))+"   /   "+summary
 
@@ -624,6 +672,9 @@ func toggle_drawer():
 		close_drawer()
 		return
 	if station_panel.input_blocked():return
+	if dock_mode=="forge":edit_slot=working_slot()
+	station_panel._tip.hide_item()
+	station_panel._tip_key=""
 	input_was=station_panel.is_processing_input()
 	station_panel.set_process_input(false)
 	dock_query=""
@@ -640,20 +691,24 @@ func render_dock():
 	button(h,"完成设置",close_drawer,true)
 	var w=row(dock)
 	if dock_mode=="forge":
-		button(w,"指定武器 "+("开" if weapon_on else "关"),func():
-			weapon_on=not weapon_on
-			render_dock(),weapon_on)
-		label(w,tr(items.name_key(weapon_key)),16,sea,true)
+		for slot in slot_names:
+			button(w,slot_names[slot]+(" ✓" if chosen.has(slot) else ""),edit_piece.bind(slot),slot==edit_slot).size_flags_horizontal=3
 		button(w,"全部随机",func():
-			weapon_on=false
+			chosen.clear()
 			for k in grades:grades[k]=-1
 			render_dock())
-		var grid=GridContainer.new()
-		grid.columns=6
-		dock.add_child(grid)
-		for k in grades:
-			label(grid,slot_names[k],15,ink)
-			select(grid,gear_labels,grades[k]+1,change_grade.bind(k))
+		var r=row(dock)
+		var fixed=chosen.has(edit_slot)
+		label(r,pieces[chosen[edit_slot]].title if fixed else "随机"+slot_names[edit_slot],16,sea,true)
+		button(r,"恢复随机款式",func():
+			chosen.erase(edit_slot)
+			render_dock())
+		label(r,"品级",15,ink)
+		select(r,gear_labels,grades[edit_slot]+1,change_grade.bind(edit_slot))
+		var hint="选择款式会切换锻造部位。神器模具按原版锻造。"
+		if edit_slot=="wings":hint="翅膀需放入套装材料并选择翅膀部位，普通锻造无法制作。"
+		elif edit_slot=="weapon" and station_panel.set_pick!="":hint="请先卸下套装材料，再锻造武器。"
+		label(dock,hint,14,gold,true)
 	elif dock_mode=="carve":
 		button(w,"指定符文 "+("开" if rune_on else "关"),func():
 			rune_on=not rune_on
@@ -671,7 +726,7 @@ func render_dock():
 			render_dock())
 		label(dock,"数值为示例。强化新增词条或洗练时生效，数值仍由游戏决定。",14,gold,true)
 	dock_search=LineEdit.new()
-	dock_search.placeholder_text={"forge":"搜索武器名或类型","carve":"搜索符文名、纹章、效果"}.get(dock_mode,"搜索词条效果，例如暴击、攻速、生命")
+	dock_search.placeholder_text={"forge":"搜索当前部位的装备名或类型","carve":"搜索符文名、纹章、效果"}.get(dock_mode,"搜索词条效果，例如暴击、攻速、生命")
 	dock_search.text=dock_query
 	dock.add_child(dock_search)
 	dock_search.text_changed.connect(func(q):
@@ -693,8 +748,8 @@ func dock_choose(k):
 		rune_on=true
 		rune_key=k
 	elif dock_mode=="forge":
-		weapon_on=true
-		weapon_key=k
+		chosen[edit_slot]=k
+		choose_part()
 	elif k in effect_list:effect_list.erase(k)
 	else:
 		effect_list.append(k)
@@ -704,13 +759,15 @@ func dock_choose(k):
 func render_results():
 	clear_box(dock_rows)
 	var rows={}
-	var src=gear_keys if dock_mode=="forge" else (rune_keys if dock_mode=="carve" else affixes.LINES.keys())
+	var src=options_by_slot[edit_slot] if dock_mode=="forge" else (rune_keys if dock_mode=="carve" else affixes.LINES.keys())
 	for k in src:
 		var title=""
 		var details=""
 		if dock_mode=="forge":
-			title=tr(items.name_key(k))
-			details=str(items.ITEMS[k].get("kind",""))
+			var spec=pieces[k]
+			title=spec.title
+			details=str(items.ITEMS[spec.base].get("kind",""))
+			if spec.look!="":title+="   ·   "+tr(items.name_key(spec.base))+"外观"
 		elif dock_mode=="carve":
 			title=rn(k)+"   "+tags(k)
 			details=atlas[k].effect+" "+atlas[k].type
@@ -735,7 +792,7 @@ func render_results():
 		l.clip_text=true
 		l.size_flags_horizontal=3
 		l.tooltip_text=rows[k][0]+"  "+rows[k][1]
-		var selected=(weapon_on and k==weapon_key) if dock_mode=="forge" else ((rune_on and k==rune_key) if dock_mode=="carve" else k in effect_list)
+		var selected=(chosen.get(edit_slot,"")==k) if dock_mode=="forge" else ((rune_on and k==rune_key) if dock_mode=="carve" else k in effect_list)
 		button(line,("优先 %d"%(effect_list.find(k)+1) if k in effect_list else "已指定") if selected else "选择",dock_choose.bind(k),selected)
 
 func library():

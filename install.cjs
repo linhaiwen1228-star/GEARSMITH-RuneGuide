@@ -165,9 +165,16 @@ if (require.main === module) {
       original:
         "c53fecceacf989ca7f4df360398ee92e5bed39ccbfe614aab43a0a56e781d20a",
     };
+    const folder = locate(dir);
+    const prior =
+      "33809accd542618a87477037201b413f8a2093bccfe422f56435abd021179ff4";
+    if (fileHash(path.join(folder, "GEARSMITH.pck")) === prior) {
+      previous.version = "1.2.0";
+      previous.result = prior;
+    }
     console.log(
       reconcile(
-        locate(dir),
+        folder,
         read(src("guide.signed.json")),
         previous,
         action === "restore",

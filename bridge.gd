@@ -40,10 +40,13 @@ static func pick(old:String,state,pool:Array) -> String:
 		var out = ui.choose([old],state,pool,[])
 		if out.size(): return out[0]
 	return old
-static func weapon(base:String,slot:String) -> String:
-	if ok() and ui.weapon_on and (slot == "weapon" or (slot == "" and ui.is_weapon(base))):
-		return ui.weapon_key
-	return base
+static func editing(panel) -> bool:
+	return ok() and ui.station_panel==panel and is_instance_valid(ui.drawer) and ui.drawer.visible
+
+static func crafted(result:Dictionary,slot:String) -> Dictionary:
+	if ok() and slot!="":ui.apply_choice(result.entry,slot)
+	return result
+
 static func grade(original:int,base:String,steps:Array) -> int:
 	if ok():
 		var val = ui.grades.get(ui.slot_for(base),-1)
@@ -52,7 +55,9 @@ static func grade(original:int,base:String,steps:Array) -> int:
 			return val
 	return original
 static func wing(entry:Dictionary) -> Dictionary:
-	if ok() and ui.grades.wings >= 0: entry.grade = ui.grades.wings
+	if ok():
+		ui.apply_choice(entry,"wings")
+		if ui.grades.wings >= 0:entry.grade=ui.grades.wings
 	return entry
 static func quality(value:int) -> int:
 	if ok() and ui.rune_grade >= 0: return ui.rune_grade
